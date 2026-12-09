@@ -1,293 +1,326 @@
-Started by user PU1KUMARI@HANOVER.COM
+---
+- name: Upgrade an approved Windows test server to Windows Server 2022
+  hosts: windows_upgrade
+  gather_facts: false
+  serial: 4
+  strategy: linear
 
-Restarted from build #69, stage Checkout Azure Repo
-Copying 41 artifact(s) from #69
-[Pipeline] Start of Pipeline
-[Pipeline] node
-Running on Jenkins
- in /var/lib/jenkins/jobs/htg_win_upgrade/workspace
-[Pipeline] {
-[Pipeline] withEnv
-[Pipeline] {
-[Pipeline] timeout
-Timeout set to expire in 2 days 0 hr
-[Pipeline] {
-[Pipeline] timestamps
-[Pipeline] {
-[Pipeline] stage
-[Pipeline] { (Checkout Azure Repo)
-[Pipeline] checkout
-14:43:33  The recommended git tool is: git
-14:43:33  using credential TF-user
-14:43:33   > git rev-parse --resolve-git-dir /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.git # timeout=10
-14:43:33  Fetching changes from the remote Git repository
-14:43:33   > git config remote.origin.url https://dev.azure.com/HanoverTechnicalArchitecture/Infrastructure/_git/htg-win-upgrades # timeout=10
-14:43:33  Fetching upstream changes from https://dev.azure.com/HanoverTechnicalArchitecture/Infrastructure/_git/htg-win-upgrades
-14:43:33   > git --version # timeout=10
-14:43:33   > git --version # 'git version 2.52.0'
-14:43:33  using GIT_ASKPASS to set credentials Azure read only PAT for GIT checkout of ADO repos
-14:43:33   > git fetch --tags --force --progress -- https://dev.azure.com/HanoverTechnicalArchitecture/Infrastructure/_git/htg-win-upgrades +refs/heads/*:refs/remotes/origin/* # timeout=10
-14:43:34   > git rev-parse refs/remotes/origin/Test2^{commit} # timeout=10
-14:43:34  Checking out Revision 9d2c10407fa9f37da55e6c5f7c95f4d2b2271a46 (refs/remotes/origin/Test2)
-14:43:34   > git config core.sparsecheckout # timeout=10
-14:43:34   > git checkout -f 9d2c10407fa9f37da55e6c5f7c95f4d2b2271a46 # timeout=10
-14:43:34  Commit message: "Updated uat.ini"
-14:43:34   > git rev-list --no-walk 14163a7d91b23e4b91566564aa831a3331dc32e1 # timeout=10
-[Pipeline] script
-[Pipeline] {
-[Pipeline] fileExists
-[Pipeline] echo
-14:43:34  Project directory: windows-server-upgrade-latest
-[Pipeline] }
-[Pipeline] // script
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] stage
-[Pipeline] { (Create Venv and Install Dependencies)
-[Pipeline] sh
-14:43:34  Using Python interpreter: python3.12 (Python 3.12.15)
-14:43:38  Requirement already satisfied: pip in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (23.2.1)
-14:43:38  Collecting pip
-14:43:38    Obtaining dependency information for pip from https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl.metadata
-14:43:38    Downloading pip-26.3-py3-none-any.whl.metadata (4.6 kB)
-14:43:38  Downloading pip-26.3-py3-none-any.whl (2.0 MB)
-14:43:38     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.0/2.0 MB 52.7 MB/s eta 0:00:00
-14:43:38  Installing collected packages: pip
-14:43:38    Attempting uninstall: pip
-14:43:38      Found existing installation: pip 23.2.1
-14:43:38      Uninstalling pip-23.2.1:
-14:43:38        Successfully uninstalled pip-23.2.1
-14:43:39  Successfully installed pip-26.3
-14:43:39  Collecting ansible-core<2.20,>=2.17 (from -r requirements.txt (line 1))
-14:43:39    Downloading ansible_core-2.19.15-py3-none-any.whl.metadata (7.7 kB)
-14:43:40  Collecting pywinrm<0.6.0,>=0.5.0 (from pywinrm[credssp]<0.6.0,>=0.5.0->-r requirements.txt (line 2))
-14:43:40    Downloading pywinrm-0.5.0-py3-none-any.whl.metadata (11 kB)
-14:43:40  Collecting pyvmomi<9.0.0,>=8.0.3 (from -r requirements.txt (line 3))
-14:43:40    Downloading pyvmomi-8.0.3.0.1.tar.gz (1.2 MB)
-14:43:40       ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.2/1.2 MB 100.4 MB/s  0:00:00
-14:43:41    Installing build dependencies: started
-14:43:41    Installing build dependencies: finished with status 'done'
-14:43:41    Getting requirements to build wheel: started
-14:43:42    Getting requirements to build wheel: finished with status 'done'
-14:43:42    Preparing metadata (pyproject.toml): started
-14:43:42    Preparing metadata (pyproject.toml): finished with status 'done'
-14:43:42  Collecting requests<3.0,>=2.32 (from -r requirements.txt (line 4))
-14:43:42    Downloading requests-2.34.2-py3-none-any.whl.metadata (4.8 kB)
-14:43:42  Collecting openpyxl<4.0.0,>=3.1.5 (from -r requirements.txt (line 5))
-14:43:42    Downloading openpyxl-3.1.5-py2.py3-none-any.whl.metadata (2.5 kB)
-14:43:42  Collecting jinja2>=3.1.0 (from ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:42    Downloading jinja2-3.1.6-py3-none-any.whl.metadata (2.9 kB)
-14:43:42  Collecting PyYAML>=5.1 (from ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:42    Downloading pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
-14:43:42  Collecting cryptography (from ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:42    Downloading cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl.metadata (4.5 kB)
-14:43:42  Collecting packaging (from ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:42    Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
-14:43:42  Collecting resolvelib<2.0.0,>=0.5.3 (from ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:42    Downloading resolvelib-1.2.1-py3-none-any.whl.metadata (3.7 kB)
-14:43:42  Collecting requests-ntlm>=1.1.0 (from pywinrm<0.6.0,>=0.5.0->pywinrm[credssp]<0.6.0,>=0.5.0->-r requirements.txt (line 2))
-14:43:42    Downloading requests_ntlm-1.3.0-py3-none-any.whl.metadata (2.4 kB)
-14:43:42  Collecting xmltodict (from pywinrm<0.6.0,>=0.5.0->pywinrm[credssp]<0.6.0,>=0.5.0->-r requirements.txt (line 2))
-14:43:42    Downloading xmltodict-1.1.1-py3-none-any.whl.metadata (16 kB)
-14:43:42  Collecting six>=1.7.3 (from pyvmomi<9.0.0,>=8.0.3->-r requirements.txt (line 3))
-14:43:42    Downloading six-1.17.0-py2.py3-none-any.whl.metadata (1.7 kB)
-14:43:42  Collecting charset_normalizer<4,>=2 (from requests<3.0,>=2.32->-r requirements.txt (line 4))
-14:43:42    Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (43 kB)
-14:43:42  Collecting idna<4,>=2.5 (from requests<3.0,>=2.32->-r requirements.txt (line 4))
-14:43:42    Downloading idna-3.21-py3-none-any.whl.metadata (7.2 kB)
-14:43:42  Collecting urllib3<3,>=1.26 (from requests<3.0,>=2.32->-r requirements.txt (line 4))
-14:43:42    Downloading urllib3-2.8.0-py3-none-any.whl.metadata (7.4 kB)
-14:43:42  Collecting certifi>=2023.5.7 (from requests<3.0,>=2.32->-r requirements.txt (line 4))
-14:43:42    Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
-14:43:43  Collecting et-xmlfile (from openpyxl<4.0.0,>=3.1.5->-r requirements.txt (line 5))
-14:43:43    Downloading et_xmlfile-2.0.0-py3-none-any.whl.metadata (2.7 kB)
-14:43:43  Collecting requests-credssp>=1.0.0 (from pywinrm[credssp]<0.6.0,>=0.5.0->-r requirements.txt (line 2))
-14:43:43    Downloading requests_credssp-2.1.0-py3-none-any.whl.metadata (10 kB)
-14:43:43  Collecting MarkupSafe>=2.0 (from jinja2>=3.1.0->ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:43    Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.7 kB)
-14:43:43  Collecting pyspnego>=0.5.0 (from requests-credssp>=1.0.0->pywinrm[credssp]<0.6.0,>=0.5.0->-r requirements.txt (line 2))
-14:43:43    Downloading pyspnego-0.13.0-py3-none-any.whl.metadata (4.6 kB)
-14:43:43  Collecting cffi>=2.0.0 (from cryptography->ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:43    Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.5 kB)
-14:43:43  Collecting pycparser (from cffi>=2.0.0->cryptography->ansible-core<2.20,>=2.17->-r requirements.txt (line 1))
-14:43:43    Downloading pycparser-3.12-py3-none-any.whl.metadata (9.7 kB)
-14:43:43  Downloading ansible_core-2.19.15-py3-none-any.whl (2.4 MB)
-14:43:43     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.4/2.4 MB 158.4 MB/s  0:00:00
-14:43:43  Downloading pywinrm-0.5.0-py3-none-any.whl (48 kB)
-14:43:43  Downloading requests-2.34.2-py3-none-any.whl (73 kB)
-14:43:43  Downloading openpyxl-3.1.5-py2.py3-none-any.whl (250 kB)
-14:43:43  Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)
-14:43:43  Downloading idna-3.21-py3-none-any.whl (69 kB)
-14:43:43  Downloading resolvelib-1.2.1-py3-none-any.whl (18 kB)
-14:43:43  Downloading urllib3-2.8.0-py3-none-any.whl (135 kB)
-14:43:43  Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
-14:43:43  Downloading jinja2-3.1.6-py3-none-any.whl (134 kB)
-14:43:43  Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
-14:43:43  Downloading pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (849 kB)
-14:43:43     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 849.2/849.2 kB 172.5 MB/s  0:00:00
-14:43:43  Downloading requests_credssp-2.1.0-py3-none-any.whl (11 kB)
-14:43:43  Downloading pyspnego-0.13.0-py3-none-any.whl (133 kB)
-14:43:43  Downloading requests_ntlm-1.3.0-py3-none-any.whl (6.6 kB)
-14:43:43  Downloading cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl (4.9 MB)
-14:43:43     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.9/4.9 MB 283.3 MB/s  0:00:00
-14:43:43  Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
-14:43:43  Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
-14:43:43  Downloading et_xmlfile-2.0.0-py3-none-any.whl (18 kB)
-14:43:43  Downloading packaging-26.4-py3-none-any.whl (140 kB)
-14:43:43  Downloading pycparser-3.12-py3-none-any.whl (62 kB)
-14:43:43  Downloading xmltodict-1.1.1-py3-none-any.whl (14 kB)
-14:43:43  Building wheels for collected packages: pyvmomi
-14:43:43    Building wheel for pyvmomi (pyproject.toml): started
+  pre_tasks:
+    - name: Skip host if not in active windows_upgrade group
+      ansible.builtin.meta: end_host
+      when: inventory_hostname not in (groups['windows_upgrade'] | default([]))
 
-14:43:48    Building wheel for pyvmomi (pyproject.toml): finished with status 'done'
-14:43:48    Created wheel for pyvmomi: filename=pyvmomi-8.0.3.0.1-py2.py3-none-any.whl size=1977953 sha256=9f2cd119bc30c604d8a8eb727696a38cbdaeae24c497b8e9001fcec1dc6de608
-14:43:48    Stored in directory: /tmp/pip-ephem-wheel-cache-cl1sieaf/wheels/46/02/dc/c090640442e4a4dd2d4e6b125da5f1827fd68ea7115627b366
-14:43:48  Successfully built pyvmomi
-14:43:48  Installing collected packages: xmltodict, urllib3, six, resolvelib, PyYAML, pycparser, packaging, MarkupSafe, idna, et-xmlfile, charset_normalizer, certifi, requests, pyvmomi, openpyxl, jinja2, cffi, cryptography, pyspnego, ansible-core, requests-ntlm, requests-credssp, pywinrm
+    - name: Require explicit upgrade authorization
+      ansible.builtin.assert:
+        that:
+          - allow_windows_in_place_upgrade | default(false) | bool
+          - allow_snapshot_create | default(false) | bool
+          - allow_service_stop | default(false) | bool
+          - change_number | default('') | length > 0
+        fail_msg: >-
+          Upgrade is disabled. Use the approved Jenkins pipeline and provide
+          a valid change number.
 
-14:43:56  
-14:43:56  Successfully installed MarkupSafe-3.0.4 PyYAML-6.0.4 ansible-core-2.19.15 certifi-2026.11.20 cffi-2.1.1 charset_normalizer-3.5.3 cryptography-51.0.1 et-xmlfile-2.0.0 idna-3.21 jinja2-3.1.6 openpyxl-3.1.5 packaging-26.4 pycparser-3.12 pyspnego-0.13.0 pyvmomi-8.0.3.0.1 pywinrm-0.5.0 requests-2.34.2 requests-credssp-2.1.0 requests-ntlm-1.3.0 resolvelib-1.2.1 six-1.17.0 urllib3-2.8.0 xmltodict-1.1.1
-14:43:56  Requirement already satisfied: ansible-core in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (2.19.15)
-14:43:56  Requirement already satisfied: pyvmomi in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (8.0.3.0.1)
-14:43:56  Requirement already satisfied: openpyxl in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (3.1.5)
-14:43:56  Requirement already satisfied: requests in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (2.34.2)
-14:43:56  Requirement already satisfied: packaging in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (26.4)
-14:43:56  Requirement already satisfied: pywinrm[credssp] in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (0.5.0)
-14:43:56  Requirement already satisfied: jinja2>=3.1.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from ansible-core) (3.1.6)
-14:43:56  Requirement already satisfied: PyYAML>=5.1 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from ansible-core) (6.0.4)
-14:43:56  Requirement already satisfied: cryptography in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from ansible-core) (51.0.1)
-14:43:56  Requirement already satisfied: resolvelib<2.0.0,>=0.5.3 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from ansible-core) (1.2.1)
-14:43:56  Requirement already satisfied: requests-ntlm>=1.1.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from pywinrm[credssp]) (1.3.0)
-14:43:56  Requirement already satisfied: xmltodict in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from pywinrm[credssp]) (1.1.1)
-14:43:56  Requirement already satisfied: requests-credssp>=1.0.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from pywinrm[credssp]) (2.1.0)
-14:43:56  Requirement already satisfied: six>=1.7.3 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from pyvmomi) (1.17.0)
-14:43:56  Requirement already satisfied: et-xmlfile in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from openpyxl) (2.0.0)
-14:43:56  Requirement already satisfied: charset_normalizer<4,>=2 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from requests) (3.5.3)
-14:43:56  Requirement already satisfied: idna<4,>=2.5 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from requests) (3.21)
-14:43:56  Requirement already satisfied: urllib3<3,>=1.26 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from requests) (2.8.0)
-14:43:56  Requirement already satisfied: certifi>=2023.5.7 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from requests) (2026.11.20)
-14:43:56  Requirement already satisfied: MarkupSafe>=2.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from jinja2>=3.1.0->ansible-core) (3.0.4)
-14:43:56  Requirement already satisfied: pyspnego>=0.5.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from requests-credssp>=1.0.0->pywinrm[credssp]) (0.13.0)
-14:43:56  Requirement already satisfied: cffi>=2.0.0 in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from cryptography->ansible-core) (2.1.1)
-14:43:56  Requirement already satisfied: pycparser in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages (from cffi>=2.0.0->cryptography->ansible-core) (3.12)
-14:43:56  /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-14:43:56    from cryptography.hazmat.primitives.asymmetric.dsa import (
+    - name: Check target connectivity before upgrade
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+        connect_timeout: 10
+        sleep: 5
+      register: upgrade_connectivity
+      ignore_errors: true
+      ignore_unreachable: true
 
-14:45:04  Starting galaxy collection install process
-14:45:04  Process install dependency map
-14:45:04  Starting collection install process
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/community-windows-3.3.0.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/community-windows-3.3.0-8a2hy1x1
-14:45:04  Installing 'community.windows:3.3.0' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/community/windows'
-14:45:04  community.windows:3.3.0 was installed successfully
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/ansible-windows-3.9.2.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/ansible-windows-3.9.2-bxblepp5
-14:45:04  Installing 'ansible.windows:3.9.2' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/ansible/windows'
-14:45:04  ansible.windows:3.9.2 was installed successfully
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/community-vmware-7.0.0.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/community-vmware-7.0.0-adgl6wje
-14:45:04  Installing 'community.vmware:7.0.0' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/community/vmware'
-14:45:04  community.vmware:7.0.0 was installed successfully
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/vmware-vmware-2.13.0.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/vmware-vmware-2.13.0-bsl_kgt2
-14:45:04  Installing 'vmware.vmware:2.13.0' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/vmware/vmware'
-14:45:04  vmware.vmware:2.13.0 was installed successfully
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/community-general-14.1.0.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/community-general-14.1.0-2npc6irh
-14:45:04  Installing 'community.general:14.1.0' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/community/general'
-14:45:04  community.general:14.1.0 was installed successfully
-14:45:04  Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/community-library_inventory_filtering_v1-1.1.5.tar.gz to /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/tmp/ansible-local-679295n5x3047f/tmpvm54k4tt/community-library_inventory_filtering_v1-1.1.5-bzbhj49_
-14:45:04  Installing 'community.library_inventory_filtering_v1:1.1.5' to '/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections/community/library_inventory_filtering_v1'
-14:45:04  community.library_inventory_filtering_v1:1.1.5 was installed successfully
-14:45:04  No collection manifest found; installed default Windows/VMware collections.
-14:45:04  No broken requirements found.
-14:45:04  /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-14:45:04    from cryptography.hazmat.primitives.asymmetric.dsa import (
-14:45:04  ansible-playbook [core 2.19.15]
-14:45:04    config file = /var/lib/jenkins/jobs/htg_win_upgrade/workspace/windows-server-upgrade-latest/ansible.cfg
-14:45:04    configured module search path = ['/home/jenkins/.ansible/plugins/modules', '/usr/share/ansible/plugins/modules']
-14:45:04    ansible python module location = /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible
-14:45:04    ansible collection location = /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections
-14:45:04    executable location = /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/bin/ansible-playbook
-14:45:04    python version = 3.12.15 (main, Oct  1 2026, 00:00:00) [GCC 11.5.0 20240719 (Red Hat 11.5.0-14)] (/var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/bin/python)
-14:45:04    jinja version = 3.1.6
-14:45:04    pyyaml version = 6.0.4 (with libyaml v0.2.6)
-14:45:04  /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-14:45:04    from cryptography.hazmat.primitives.asymmetric.dsa import (
-14:45:04  
-14:45:04  # /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/collections/ansible_collections
-14:45:04  Collection                               Version
-14:45:04  ---------------------------------------- -------
-14:45:04  ansible.windows                          3.9.2  
-14:45:04  community.general                        14.1.0 
-14:45:04  community.library_inventory_filtering_v1 1.1.5  
-14:45:04  community.vmware                         7.0.0  
-14:45:04  community.windows                        3.3.0  
-14:45:04  vmware.vmware                            2.13.0 
-14:45:04  
-14:45:04  # /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible/_internal/ansible_collections
-14:45:04  Collection                               Version
-14:45:04  ---------------------------------------- -------
-14:45:04  ansible._protomatter                     2.19.15
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] stage
-[Pipeline] { (Validate Request)
-[Pipeline] sh
-14:45:04  Change: CHG1234567
-14:45:04  Requested servers: PHTWISBTST03, PHTWISBTST04, PHTWISBTST01, PHTWISBTST44
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] stage
-[Pipeline] { (Validate Inventory and Playbooks)
-[Pipeline] withCredentials
-14:45:04  Masking supported pattern matches of $VAULT_PASSWORD
-[Pipeline] {
-[Pipeline] sh
+    - name: Record target connectivity status
+      ansible.builtin.set_fact:
+        upgrade_target_unreachable: >-
+          {{
+            (upgrade_connectivity.failed | default(false) | bool)
+            or
+            (upgrade_connectivity.unreachable | default(false) | bool)
+          }}
 
-14:45:06  Validated exact inventory targets: PHTWISBTST03, PHTWISBTST04, PHTWISBTST01, PHTWISBTST44
-14:45:06  /var/lib/jenkins/jobs/htg_win_upgrade/workspace/.jenkins-runtime/venv/lib64/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
-14:45:06    from cryptography.hazmat.primitives.asymmetric.dsa import (
-14:45:06  [ERROR]: 'ignore_unreachable' is not a valid attribute for a IncludeRole
-14:45:06  Origin: /var/lib/jenkins/jobs/htg_win_upgrade/workspace/****s-server-upgrade-latest/playbooks/03_upgrade.yml:90:11
-14:45:06  
-14:45:06  88           become: false
-14:45:06  89
-14:45:06  90         - name: Send unreachable server notification email
-14:45:06               ^ column 11
-14:45:06  
-[Pipeline] }
-[Pipeline] // withCredentials
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] stage
-[Pipeline] { (Upgrade and Patch Servers in Parallel)
-Stage "Upgrade and Patch Servers in Parallel" skipped due to earlier failure(s)
-[Pipeline] getContext
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] stage
-[Pipeline] { (Declarative: Post Actions)
-[Pipeline] script
-[Pipeline] {
-[Pipeline] dir
-14:45:06  Running in /var/lib/jenkins/jobs/htg_win_upgrade/workspace/windows-server-upgrade-latest
-[Pipeline] {
-[Pipeline] archiveArtifacts
-14:45:06  Archiving artifacts
-[Pipeline] }
-[Pipeline] // dir
-[Pipeline] }
-[Pipeline] // script
-[Pipeline] echo
-14:45:07  Workflow failed. Review the failed task and reports before rerunning.
+    - name: Log and skip unreachable target
+      when: upgrade_target_unreachable | bool
+      block:
+        - name: Record unreachable target outcome
+          ansible.builtin.set_fact:
+            upgrade_status: SKIPPED_UNREACHABLE
+            upgrade_failure_reason: >-
+              {{
+                upgrade_connectivity.msg
+                | default('WinRM connectivity check failed')
+              }}
 
-[Pipeline] sh
-[Pipeline] }
-[Pipeline] // stage
-[Pipeline] }
-[Pipeline] // timestamps
-[Pipeline] }
-[Pipeline] // timeout
-[Pipeline] }
-[Pipeline] // withEnv
-[Pipeline] }
-[Pipeline] // node
-[Pipeline] End of Pipeline
-ERROR: script returned exit code 4
-Finished: FAILURE
+        - name: Display unreachable target reason
+          ansible.builtin.debug:
+            msg:
+              - "Host   : {{ inventory_hostname }}"
+              - "Status : {{ upgrade_status }}"
+              - "Reason : {{ upgrade_failure_reason }}"
+
+        - name: Ensure controller report directory exists
+          ansible.builtin.file:
+            path: "{{ playbook_dir }}/../reports"
+            state: directory
+            mode: "0750"
+          delegate_to: localhost
+          become: false
+
+        - name: Save unreachable target report on controller
+          ansible.builtin.copy:
+            dest: >-
+              {{ playbook_dir }}/../reports/{{ inventory_hostname }}-unreachable.json
+            mode: "0600"
+            content: |
+              {{
+                {
+                  'host': inventory_hostname,
+                  'status': upgrade_status,
+                  'reason': upgrade_failure_reason,
+                  'change_number': change_number,
+                  'timestamp_utc': now(
+                    utc=true,
+                    fmt='%Y-%m-%dT%H:%M:%SZ'
+                  )
+                } | to_nice_json
+              }}
+          delegate_to: localhost
+          become: false
+
+        - name: Send unreachable server notification email
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: FAILED
+            upgrade_failure_reason: "Server unreachable before upgrade ({{ upgrade_status }}): {{ upgrade_failure_reason }}"
+            collect_evidence_archive: false
+          delegate_to: localhost
+          become: false
+          ignore_errors: true
+
+        - name: Skip unreachable target for this play
+          ansible.builtin.meta: end_host
+
+  tasks:
+    - name: Run controlled Windows upgrade workflow
+      block:
+        - name: Run final eligibility assessment
+          ansible.builtin.include_role:
+            name: windows_upgrade_assessment
+
+        - name: Resolve VM information from VCCombined workbook
+          ansible.builtin.include_role:
+            name: windows_upgrade_vm_discovery
+
+        - name: Ensure and verify pre-upgrade VM snapshot through vCenter API
+          ansible.builtin.include_role:
+            name: windows_upgrade_snapshot
+          vars:
+            snapshot_action: create
+
+        - name: Record that snapshot verification completed
+          ansible.builtin.set_fact:
+            upgrade_snapshot_verified: true
+
+        - name: Enable CredSSP server role when required
+          ansible.builtin.include_role:
+            name: windows_upgrade_credssp
+          vars:
+            credssp_action: enable
+
+        - name: Reset WinRM connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Verify WinRM connectivity
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+            sleep: 10
+          register: winrm_verify
+          ignore_unreachable: true
+
+        - name: Fail if WinRM verification was unreachable
+          ansible.builtin.fail:
+            msg: "WinRM verification unreachable on {{ inventory_hostname }}: {{ winrm_verify.msg | default('Host unreachable') }}"
+          when: winrm_verify.unreachable | default(false) | bool
+
+        - name: Copy and validate Windows Server 2022 ISO
+          ansible.builtin.include_role:
+            name: windows_upgrade_media
+
+        - name: Capture and stop SQL and IIS services
+          ansible.builtin.include_role:
+            name: windows_upgrade_service_control
+          vars:
+            service_control_action: stop
+
+        - name: Ensure target image index is set when compatibility scan is skipped
+          ansible.builtin.set_fact:
+            upgrade_target_image_index: "{{ upgrade_target_image_index | default(2) }}"
+
+        - name: Record that Windows Setup is about to be launched
+          ansible.builtin.set_fact:
+            upgrade_setup_launch_authorized: true
+
+        - name: Launch and monitor Windows in-place upgrade
+          ansible.builtin.include_role:
+            name: windows_upgrade_execute
+
+        - name: Restore SQL and IIS services
+          ansible.builtin.include_role:
+            name: windows_upgrade_service_control
+          vars:
+            service_control_action: restore
+
+        - name: Restore original CredSSP configuration
+          ansible.builtin.include_role:
+            name: windows_upgrade_credssp
+          vars:
+            credssp_action: restore
+
+        - name: Wait for restored services to stabilize
+          ansible.builtin.pause:
+            seconds: 60
+
+        - name: Validate SCCM reinstall
+          ansible.builtin.include_role:
+            name: windows_upgrade_sccm_patching
+          when: enable_sccm_reinstall | default(true) | bool
+
+        - name: Run technical post-upgrade validation
+          ansible.builtin.include_role:
+            name: windows_upgrade_postcheck
+
+        - name: Set workflow status success
+          ansible.builtin.set_fact:
+            upgrade_status: SUCCESS
+
+        - name: Create and send successful upgrade report
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: SUCCESS
+            upgrade_failure_reason: ""
+            collect_evidence_archive: false
+
+      rescue:
+        - name: Wait for target recovery
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+            sleep: 15
+          ignore_errors: true
+          ignore_unreachable: true
+
+        - name: Display failed task details
+          ansible.builtin.debug:
+            var: ansible_failed_result
+          when: ansible_failed_result is defined
+
+        - name: Capture failed task name
+          ansible.builtin.set_fact:
+            failed_task_name: >-
+              {{
+                ansible_failed_task.name
+                | default(
+                    ansible_failed_result.invocation.module_args._raw_params
+                    | default('Unknown Task')
+                  )
+                if (ansible_failed_task is defined or ansible_failed_result is defined)
+                else 'Unknown Task'
+              }}
+
+        - name: Capture detailed failure reason
+          ansible.builtin.set_fact:
+            upgrade_failure_reason: >-
+              {{
+                (ansible_failed_result.msg | default(''))
+                if (ansible_failed_result is defined and (ansible_failed_result.msg | default('') | length > 0))
+                else (
+                    ansible_failed_result.stderr
+                    if (ansible_failed_result is defined and (ansible_failed_result.stderr | default('') | length > 0))
+                    else (
+                        ansible_failed_result.exception
+                        if (ansible_failed_result is defined and (ansible_failed_result.exception | default('') | length > 0))
+                        else 'Unknown failure reason (check console output above)'
+                    )
+                )
+              }}
+
+        - name: Display failure summary
+          ansible.builtin.debug:
+            msg:
+              - "Failed Task : {{ failed_task_name }}"
+              - "Reason      : {{ upgrade_failure_reason }}"
+
+        - name: Set workflow status failed
+          ansible.builtin.set_fact:
+            upgrade_status: FAILED
+
+        - name: Send failure report
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: FAILED
+            collect_evidence_archive: true
+          ignore_errors: true
+
+        - name: Fail workflow
+          ansible.builtin.fail:
+            msg: |
+              Workflow failed.
+
+              Task:
+              {{ failed_task_name }}
+
+              Reason:
+              {{ upgrade_failure_reason }}
+
+      always:
+        - name: Dismount ISO and clean up WindowsUpgrade staging folder on target
+          ansible.windows.win_powershell:
+            parameters:
+              StagingDir: "{{ upgrade_staging_directory | default('C:\\WindowsUpgrade') }}"
+            script: |
+              param([string]$StagingDir)
+              $ErrorActionPreference = 'Stop'
+              $Ansible.Changed = $false
+
+              $runningSetup = @(Get-Process -Name setup,setuphost,setupprep -ErrorAction SilentlyContinue)
+              if ($runningSetup.Count -gt 0) {
+                  $Ansible.Result = @{
+                      cleaned = $false
+                      reason  = 'Windows Setup process is still running; skipped folder cleanup.'
+                  }
+                  return
+              }
+
+              $isoPath = Join-Path $StagingDir 'Windows_Server_2022_Patched.iso'
+              if (Test-Path -LiteralPath $isoPath) {
+                  try {
+                      Dismount-DiskImage -ImagePath $isoPath -ErrorAction SilentlyContinue | Out-Null
+                  }
+                  catch { }
+              }
+
+              if (Test-Path -LiteralPath $StagingDir) {
+                  Remove-Item -LiteralPath $StagingDir -Recurse -Force
+                  $Ansible.Changed = $true
+                  $Ansible.Result = @{
+                      cleaned = $true
+                      path    = $StagingDir
+                  }
+              }
+              else {
+                  $Ansible.Result = @{
+                      cleaned = $false
+                      reason  = 'Folder already absent.'
+                  }
+              }
+          ignore_errors: true
+          ignore_unreachable: true
+
+        - name: Display workflow summary
+          ansible.builtin.debug:
+            msg:
+              - "Status      : {{ upgrade_status | default('UNKNOWN') }}"
+              - "Failed Task : {{ failed_task_name | default('N/A') }}"
+              - "Reason      : {{ upgrade_failure_reason | default('N/A') }}"
