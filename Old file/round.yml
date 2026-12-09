@@ -87,6 +87,16 @@
           delegate_to: localhost
           become: false
 
+        - name: Send unreachable server notification email
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: FAILED
+            upgrade_failure_reason: "Server unreachable before upgrade ({{ upgrade_status }}): {{ upgrade_failure_reason }}"
+            collect_evidence_archive: false
+          ignore_errors: true
+          ignore_unreachable: true
+
         - name: Skip unreachable target for this play
           ansible.builtin.meta: end_host
 
