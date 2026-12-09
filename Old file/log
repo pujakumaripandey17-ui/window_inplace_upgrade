@@ -1,8 +1,301 @@
-- name: Capture detailed failure reason
-  ansible.builtin.set_fact:
-    upgrade_failure_reason: >-
-      {{
-        (ansible_failed_result.msg | default(''))
-        if (ansible_failed_result is defined and ansible_failed_result.msg is defined)
-        else (ansible_failed_result | default('Unknown failure reason (check console/task output above)'))
-      }}
+---
+- name: Upgrade an approved Windows test server to Windows Server 2022
+  hosts: windows_upgrade
+  gather_facts: false
+  serial: 4
+  strategy: linear
+
+  pre_tasks:
+    - name: Skip host if not in active windows_upgrade group
+      ansible.builtin.meta: end_host
+      when: inventory_hostname not in (groups['windows_upgrade'] | default([]))
+      
+    - name: Require explicit upgrade authorization
+      ansible.builtin.assert:
+        that:
+          - allow_windows_in_place_upgrade | default(false) | bool
+          - allow_snapshot_create | default(false) | bool
+          - allow_service_stop | default(false) | bool
+          - change_number | default('') | length > 0
+        fail_msg: >-
+          Upgrade is disabled. Use the approved Jenkins pipeline and provide
+          a valid change number.
+
+    - name: Check target connectivity before upgrade
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+        connect_timeout: 10
+        sleep: 5
+      register: upgrade_connectivity
+      ignore_errors: true
+      ignore_unreachable: true
+
+    - name: Record target connectivity status
+      ansible.builtin.set_fact:
+        upgrade_target_unreachable: >-
+          {{
+            (upgrade_connectivity.failed | default(false) | bool)
+            or
+            (upgrade_connectivity.unreachable | default(false) | bool)
+          }}
+
+    - name: Log and skip unreachable target
+      when: upgrade_target_unreachable | bool
+      block:
+        - name: Record unreachable target outcome
+          ansible.builtin.set_fact:
+            upgrade_status: SKIPPED_UNREACHABLE
+            upgrade_failure_reason: >-
+              {{
+                upgrade_connectivity.msg
+                | default('WinRM connectivity check failed')
+              }}
+
+        - name: Display unreachable target reason
+          ansible.builtin.debug:
+            msg:
+              - "Host   : {{ inventory_hostname }}"
+              - "Status : {{ upgrade_status }}"
+              - "Reason : {{ upgrade_failure_reason }}"
+
+        - name: Ensure controller report directory exists
+          ansible.builtin.file:
+            path: "{{ playbook_dir }}/../reports"
+            state: directory
+            mode: "0750"
+          delegate_to: localhost
+          become: false
+
+        - name: Save unreachable target report on controller
+          ansible.builtin.copy:
+            dest: >-
+              {{ playbook_dir }}/../reports/{{ inventory_hostname }}-unreachable.json
+            mode: "0600"
+            content: |
+              {{
+                {
+                  'host': inventory_hostname,
+                  'status': upgrade_status,
+                  'reason': upgrade_failure_reason,
+                  'change_number': change_number,
+                  'timestamp_utc': now(
+                    utc=true,
+                    fmt='%Y-%m-%dT%H:%M:%SZ'
+                  )
+                } | to_nice_json
+              }}
+          delegate_to: localhost
+          become: false
+
+        - name: Skip unreachable target for this play
+          ansible.builtin.meta: end_host
+
+  tasks:
+    - name: Run controlled Windows upgrade workflow
+      block:
+        - name: Run final eligibility assessment
+          ansible.builtin.include_role:
+            name: windows_upgrade_assessment
+
+        - name: Resolve VM information from VCCombined workbook
+          ansible.builtin.include_role:
+            name: windows_upgrade_vm_discovery
+
+        - name: Ensure and verify pre-upgrade VM snapshot through vCenter API
+          ansible.builtin.include_role:
+            name: windows_upgrade_snapshot
+          vars:
+            snapshot_action: create
+
+        - name: Record that snapshot verification completed
+          ansible.builtin.set_fact:
+            upgrade_snapshot_verified: true
+
+        - name: Enable CredSSP server role when required
+          ansible.builtin.include_role:
+            name: windows_upgrade_credssp
+          vars:
+            credssp_action: enable
+
+        - name: Reset WinRM connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Verify WinRM connectivity
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+            sleep: 10
+
+        - name: Copy and validate Windows Server 2022 ISO
+          ansible.builtin.include_role:
+            name: windows_upgrade_media
+
+        - name: Capture and stop SQL and IIS services
+          ansible.builtin.include_role:
+            name: windows_upgrade_service_control
+          vars:
+            service_control_action: stop
+
+        - name: Ensure target image index is set when compatibility scan is skipped
+          ansible.builtin.set_fact:
+            upgrade_target_image_index: "{{ upgrade_target_image_index | default(2) }}"    
+
+        - name: Record that Windows Setup is about to be launched
+          ansible.builtin.set_fact:
+            upgrade_setup_launch_authorized: true
+
+        - name: Launch and monitor Windows in-place upgrade
+          ansible.builtin.include_role:
+            name: windows_upgrade_execute
+
+        - name: Restore SQL and IIS services
+          ansible.builtin.include_role:
+            name: windows_upgrade_service_control
+          vars:
+            service_control_action: restore
+
+        - name: Restore original CredSSP configuration
+          ansible.builtin.include_role:
+            name: windows_upgrade_credssp
+          vars:
+            credssp_action: restore
+
+        - name: Wait for restored services to stabilize
+          ansible.builtin.pause:
+            seconds: 60
+
+
+        
+        - name: Validate Sccm reinstall
+          ansible.builtin.include_role:
+            name: windows_upgrade_sccm_patching
+
+        - name: Run technical post-upgrade validation
+          ansible.builtin.include_role:
+            name: windows_upgrade_postcheck
+
+        - name: Set workflow status success
+          ansible.builtin.set_fact:
+            upgrade_status: SUCCESS
+
+        - name: Create and send successful upgrade report
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: SUCCESS
+            upgrade_failure_reason: ""
+            collect_evidence_archive: false
+
+      rescue:
+        - name: Wait for target recovery
+          ansible.builtin.wait_for_connection:
+            timeout: 300
+            sleep: 15
+          ignore_errors: true
+
+        - name: Display failed task details
+          ansible.builtin.debug:
+            var: ansible_failed_result
+
+        - name: Capture failed task name
+          ansible.builtin.set_fact:
+            failed_task_name: >-
+              {{
+                ansible_failed_task.name
+                | default('Unknown Task')
+              }}
+
+        - name: Capture detailed failure reason
+          ansible.builtin.set_fact:
+            upgrade_failure_reason: >-
+              {{
+                ansible_failed_result.msg
+                | default(
+                    ansible_failed_result.stderr
+                    | default(
+                        ansible_failed_result.exception
+                        | default(
+                            ansible_failed_result
+                            | to_nice_json
+                        )
+                    )
+                )
+              }}
+
+        - name: Display failure summary
+          ansible.builtin.debug:
+            msg:
+              - "Failed Task : {{ failed_task_name }}"
+              - "Reason      : {{ upgrade_failure_reason }}"
+
+        - name: Set workflow status failed
+          ansible.builtin.set_fact:
+            upgrade_status: FAILED
+
+        - name: Send failure report
+          ansible.builtin.include_role:
+            name: windows_upgrade_reporting
+          vars:
+            upgrade_final_status: FAILED
+            collect_evidence_archive: true
+
+        - name: Fail workflow
+          ansible.builtin.fail:
+            msg: |
+              Workflow failed.
+
+              Task:
+              {{ failed_task_name }}
+
+              Reason:
+              {{ upgrade_failure_reason }}
+
+      always:
+        - name: Dismount ISO and clean up WindowsUpgrade staging folder on target
+          ansible.windows.win_powershell:
+            parameters:
+              StagingDir: "{{ upgrade_staging_directory | default('C:\\WindowsUpgrade') }}"
+            script: |
+              param([string]$StagingDir)
+              $ErrorActionPreference = 'Stop'
+              $Ansible.Changed = $false
+
+              $runningSetup = @(Get-Process -Name setup,setuphost,setupprep -ErrorAction SilentlyContinue)
+              if ($runningSetup.Count -gt 0) {
+                  $Ansible.Result = @{
+                      cleaned = $false
+                      reason  = 'Windows Setup process is still running; skipped folder cleanup.'
+                  }
+                  return
+              }
+
+              $isoPath = Join-Path $StagingDir 'Windows_Server_2022_Patched.iso'
+              if (Test-Path -LiteralPath $isoPath) {
+                  try {
+                      Dismount-DiskImage -ImagePath $isoPath -ErrorAction SilentlyContinue | Out-Null
+                  }
+                  catch { }
+              }
+
+              if (Test-Path -LiteralPath $StagingDir) {
+                  Remove-Item -LiteralPath $StagingDir -Recurse -Force
+                  $Ansible.Changed = $true
+                  $Ansible.Result = @{
+                      cleaned = $true
+                      path    = $StagingDir
+                  }
+              }
+              else {
+                  $Ansible.Result = @{
+                      cleaned = $false
+                      reason  = 'Folder already absent.'
+                  }
+              }
+          ignore_errors: true
+          ignore_unreachable: true
+
+        - name: Display workflow summary
+          ansible.builtin.debug:
+            msg:
+              - "Status      : {{ upgrade_status | default('UNKNOWN') }}"
+              - "Failed Task : {{ failed_task_name | default('N/A') }}"
+              - "Reason      : {{ upgrade_failure_reason | default('N/A') }}"
