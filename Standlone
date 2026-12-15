@@ -1,0 +1,152 @@
+---
+- name: Require approved VMware change and VM identity
+  ansible.builtin.assert:
+    that:
+      - allow_vm_compatibility_upgrade | default(false) | bool
+      - upgrade_vm_uuid | default('') | length > 0
+      - upgrade_vcenter_hostname | default('') | length > 0
+      - upgrade_vcenter_username | default('') | length > 0
+      - upgrade_vcenter_password | default('') | length > 0
+      - upgrade_vm_hardware_version is defined
+      - upgrade_vm_hardware_version | int >= 20
+    fail_msg: "Required VMware variables or approval missing."
+  no_log: true
+
+
+- name: Read existing VM configuration using UUID
+  community.vmware.vmware_guest_info:
+    <<: &vc_args
+      hostname: "{{ upgrade_vcenter_hostname }}"
+      username: "{{ upgrade_vcenter_username }}"
+      password: "{{ upgrade_vcenter_password }}"
+      validate_certs: false
+      uuid: "{{ upgrade_vm_uuid }}"
+      use_instance_uuid: "{{ upgrade_vm_use_instance_uuid | default(false) | bool }}"
+    schema: vsphere
+    properties: &vm_properties
+      - config.version
+      - config.guestId
+      - config.guestFullName
+      - runtime.powerState
+  delegate_to: localhost
+  become: false
+  register: vmcompat_before
+
+
+- name: Set current hardware version and target Guest OS
+  ansible.builtin.set_fact:
+    vmcompat_current_version: >-
+      {{ vmcompat_before.instance.config.version
+         | regex_replace('^vmx-', '') | int }}
+    vmcompat_guest_id: windows2019srvNext_64Guest
+
+
+- name: Display existing VM configuration
+  ansible.builtin.debug:
+    msg:
+      - "Hardware: {{ vmcompat_before.instance.config.version }}"
+      - "Guest OS: {{ vmcompat_before.instance.config.guestFullName }}"
+      - "Power state: {{ vmcompat_before.instance.runtime.powerState }}"
+
+
+- name: Validate existing hardware version
+  ansible.builtin.assert:
+    that:
+      - vmcompat_current_version | int > 0
+
+
+- name: Change VM configuration only when necessary
+  when: >-
+    (vmcompat_current_version | int <
+     upgrade_vm_hardware_version | int)
+    or
+    (vmcompat_before.instance.config.guestId !=
+     vmcompat_guest_id)
+
+  block:
+
+    - name: Power off blank VM if running
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: poweredoff
+      delegate_to: localhost
+      become: false
+      when: >
+        vmcompat_before.instance.runtime.powerState
+        != 'poweredOff'
+
+
+    - name: Confirm VM is powered off
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_off
+      until: >
+        vmcompat_off.instance.runtime.powerState
+        == 'poweredOff'
+      retries: 60
+      delay: 10
+
+
+    - name: Upgrade virtual hardware without downgrading
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: present
+        hardware:
+          version: "{{ upgrade_vm_hardware_version | string }}"
+      delegate_to: localhost
+      become: false
+      when: >
+        vmcompat_current_version | int <
+        upgrade_vm_hardware_version | int
+
+
+    - name: Set VMware Guest OS to Windows Server 2022 64-bit
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: present
+        guest_id: "{{ vmcompat_guest_id }}"
+      delegate_to: localhost
+      become: false
+      when: >
+        vmcompat_before.instance.config.guestId
+        != vmcompat_guest_id
+
+
+- name: Read final VMware configuration
+  community.vmware.vmware_guest_info:
+    <<: *vc_args
+    schema: vsphere
+    properties: *vm_properties
+  delegate_to: localhost
+  become: false
+  register: vmcompat_after
+
+
+- name: Validate final VMware configuration
+  ansible.builtin.assert:
+    that:
+      - >
+        (vmcompat_after.instance.config.version
+        | regex_replace('^vmx-', '') | int)
+        >= (upgrade_vm_hardware_version | int)
+      - >
+        vmcompat_after.instance.config.guestId
+        == vmcompat_guest_id
+    fail_msg: "VMware compatibility or Guest OS update failed."
+    success_msg: "VMware compatibility and Guest OS updated successfully."
+
+
+- name: Display final VMware configuration
+  ansible.builtin.debug:
+    msg:
+      - "VM UUID: {{ upgrade_vm_uuid }}"
+      - "Previous hardware: {{ vmcompat_before.instance.config.version }}"
+      - "Updated hardware: {{ vmcompat_after.instance.config.version }}"
+      - "Previous Guest OS: {{ vmcompat_before.instance.config.guestFullName }}"
+      - "Updated Guest OS: {{ vmcompat_after.instance.config.guestFullName }}"
+      - "Power state: {{ vmcompat_after.instance.runtime.powerState }}"
+      - "Status: SUCCESS"
