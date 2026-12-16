@@ -1,0 +1,534 @@
+---
+- name: Require approved VMware change and VM identity
+  ansible.builtin.assert:
+    that:
+      - allow_vm_compatibility_upgrade | default(false) | bool
+      - upgrade_vm_uuid | default('') | length > 0
+      - upgrade_vm_expected_name | default('') | length > 0
+      - upgrade_vcenter_hostname | default('') | length > 0
+      - upgrade_vcenter_username | default('') | length > 0
+      - upgrade_vcenter_password | default('') | length > 0
+      - upgrade_vm_hardware_version | default(0) | int == 21
+    fail_msg: "Required VMware variables or approval missing."
+  no_log: true
+
+
+- name: Read existing VM configuration
+  community.vmware.vmware_guest_info:
+    <<: &vc_args
+      hostname: "{{ upgrade_vcenter_hostname }}"
+      username: "{{ upgrade_vcenter_username }}"
+      password: "{{ upgrade_vcenter_password }}"
+      validate_certs: false
+      uuid: "{{ upgrade_vm_uuid }}"
+      use_instance_uuid: "{{ upgrade_vm_use_instance_uuid | default(false) | bool }}"
+    schema: vsphere
+    properties: &vm_properties
+      - name
+      - config.uuid
+      - config.instanceUuid
+      - config.version
+      - config.guestId
+      - config.guestFullName
+      - runtime.powerState
+  delegate_to: localhost
+  become: false
+  register: vmcompat_before
+
+
+- name: Validate correct VM identity
+  ansible.builtin.assert:
+    that:
+      - >
+        vmcompat_before.instance.name | lower
+        == upgrade_vm_expected_name | lower
+      - >
+        (vmcompat_before.instance.config.instanceUuid | lower
+        == upgrade_vm_uuid | lower)
+        if (upgrade_vm_use_instance_uuid | default(false) | bool)
+        else
+        (vmcompat_before.instance.config.uuid | lower
+        == upgrade_vm_uuid | lower)
+    fail_msg: >
+      Incorrect VM identified.
+      Aborting without modifying VM.
+
+
+- name: Preserve original VMware configuration
+  ansible.builtin.set_fact:
+    vmcompat_original_version: >-
+      {{ vmcompat_before.instance.config.version }}
+
+    vmcompat_current_version: >-
+      {{ vmcompat_before.instance.config.version
+         | regex_replace('^vmx-', '') | int }}
+
+    vmcompat_original_guest_id: >-
+      {{ vmcompat_before.instance.config.guestId }}
+
+    vmcompat_original_guest_name: >-
+      {{ vmcompat_before.instance.config.guestFullName }}
+
+    vmcompat_original_power_state: >-
+      {{ vmcompat_before.instance.runtime.powerState }}
+
+    vmcompat_guest_id: windows2019srvNext_64Guest
+
+    vmcompat_guest_recovery_failed: false
+    vmcompat_power_recovery_failed: false
+
+
+- name: Validate original VM configuration
+  ansible.builtin.assert:
+    that:
+      - vmcompat_current_version | int > 0
+      - vmcompat_original_power_state in ['poweredOn', 'poweredOff']
+    fail_msg: "Invalid hardware version or unsupported power state."
+
+
+- name: Display original VMware configuration
+  ansible.builtin.debug:
+    msg:
+      - "VM Name: {{ vmcompat_before.instance.name }}"
+      - "VM UUID: {{ upgrade_vm_uuid }}"
+      - "Hardware: {{ vmcompat_original_version }}"
+      - "Guest OS: {{ vmcompat_original_guest_name }}"
+      - "Guest OS ID: {{ vmcompat_original_guest_id }}"
+      - "Power state: {{ vmcompat_original_power_state }}"
+      - "Target hardware: vmx-21"
+      - "Target compatibility: ESXi 8.0 U2 and later"
+      - "Target Guest OS: Windows Server 2022 (64-bit)"
+
+
+- name: Determine required VMware changes
+  ansible.builtin.set_fact:
+    vmcompat_hardware_change_required: >-
+      {{
+        (vmcompat_current_version | int)
+        < (upgrade_vm_hardware_version | int)
+      }}
+
+    vmcompat_guest_change_required: >-
+      {{
+        vmcompat_original_guest_id
+        != vmcompat_guest_id
+      }}
+
+
+- name: Determine whether configuration changes are required
+  ansible.builtin.set_fact:
+    vmcompat_change_required: >-
+      {{
+        (vmcompat_hardware_change_required | bool)
+        or
+        (vmcompat_guest_change_required | bool)
+      }}
+
+
+- name: Display VMware upgrade decision
+  ansible.builtin.debug:
+    msg:
+      - "Hardware upgrade required: {{ vmcompat_hardware_change_required }}"
+      - "Guest OS change required: {{ vmcompat_guest_change_required }}"
+      - "Configuration change required: {{ vmcompat_change_required }}"
+
+
+- name: Execute VMware compatibility upgrade
+  block:
+
+    - name: Shut down VM before configuration changes
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: >-
+          {{
+            'poweredoff'
+            if (upgrade_vm_blank_test | default(false) | bool)
+            else 'shutdownguest'
+          }}
+      delegate_to: localhost
+      become: false
+      when:
+        - vmcompat_change_required | bool
+        - vmcompat_original_power_state == 'poweredOn'
+
+
+    - name: Confirm VM is completely powered off
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_off
+      until: >
+        vmcompat_off.instance.runtime.powerState
+        == 'poweredOff'
+      retries: 60
+      delay: 10
+      when: vmcompat_change_required | bool
+
+
+    - name: Upgrade VMware hardware to ESXi 8.0 U2
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: present
+        hardware:
+          version: "{{ upgrade_vm_hardware_version | string }}"
+      delegate_to: localhost
+      become: false
+      when: vmcompat_hardware_change_required | bool
+
+
+    - name: Read hardware compatibility after upgrade
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_hardware_after
+      when: vmcompat_change_required | bool
+
+
+    - name: Validate hardware compatibility before Guest OS change
+      ansible.builtin.assert:
+        that:
+          - >
+            (vmcompat_hardware_after.instance.config.version
+            | regex_replace('^vmx-', '') | int)
+            >= (upgrade_vm_hardware_version | int)
+        fail_msg: "VMware hardware compatibility upgrade failed."
+      when: vmcompat_change_required | bool
+
+
+    - name: Change VMware Guest OS to Windows Server 2022
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: present
+        guest_id: "{{ vmcompat_guest_id }}"
+      delegate_to: localhost
+      become: false
+      when: vmcompat_guest_change_required | bool
+
+
+    - name: Read VMware configuration before power on
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_pre_poweron
+
+
+    - name: Validate VMware configuration before power on
+      ansible.builtin.assert:
+        that:
+          - >
+            (vmcompat_pre_poweron.instance.config.version
+            | regex_replace('^vmx-', '') | int)
+            >= (upgrade_vm_hardware_version | int)
+
+          - >
+            vmcompat_pre_poweron.instance.config.guestId
+            == vmcompat_guest_id
+
+        fail_msg: >
+          VMware configuration validation failed
+          before power on.
+
+
+    - name: Power on VM
+      community.vmware.vmware_guest:
+        <<: *vc_args
+        state: poweredon
+      delegate_to: localhost
+      become: false
+
+
+    - name: Wait until VM is powered on
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_on
+      until: >
+        vmcompat_on.instance.runtime.powerState
+        == 'poweredOn'
+      retries: 60
+      delay: 10
+
+
+    - name: Read final VMware configuration
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_after
+
+
+    - name: Validate final VMware configuration
+      ansible.builtin.assert:
+        that:
+          - >
+            vmcompat_after.instance.name | lower
+            == upgrade_vm_expected_name | lower
+
+          - >
+            (vmcompat_after.instance.config.version
+            | regex_replace('^vmx-', '') | int)
+            >= (upgrade_vm_hardware_version | int)
+
+          - >
+            vmcompat_after.instance.config.guestId
+            == vmcompat_guest_id
+
+          - >
+            vmcompat_after.instance.runtime.powerState
+            == 'poweredOn'
+
+        fail_msg: "Final VMware configuration validation failed."
+
+        success_msg: >
+          VMware hardware compatibility, Guest OS
+          and power state validated successfully.
+
+
+  rescue:
+
+    - name: Capture VMware upgrade failure
+      ansible.builtin.set_fact:
+        vmcompat_failed_task: "{{ ansible_failed_task.name }}"
+        vmcompat_failure_message: >-
+          {{ ansible_failed_result.msg | default('Unknown error') }}
+
+
+    - name: Display VMware upgrade failure
+      ansible.builtin.debug:
+        msg:
+          - "Failed task: {{ vmcompat_failed_task }}"
+          - "Error: {{ vmcompat_failure_message }}"
+          - "Starting VMware recovery without snapshot reversal."
+
+
+    - name: Attempt to restore original Guest OS
+      block:
+
+        - name: Read current VM configuration after failure
+          community.vmware.vmware_guest_info:
+            <<: *vc_args
+            schema: vsphere
+            properties: *vm_properties
+          delegate_to: localhost
+          become: false
+          register: vmcompat_failed_config
+
+
+        - name: Shut down VM for Guest OS restoration
+          community.vmware.vmware_guest:
+            <<: *vc_args
+            state: >-
+              {{
+                'poweredoff'
+                if (upgrade_vm_blank_test | default(false) | bool)
+                else 'shutdownguest'
+              }}
+          delegate_to: localhost
+          become: false
+          when:
+            - >
+              vmcompat_failed_config.instance.config.guestId
+              != vmcompat_original_guest_id
+            - >
+              vmcompat_failed_config.instance.runtime.powerState
+              == 'poweredOn'
+
+
+        - name: Confirm VM is powered off for Guest OS restoration
+          community.vmware.vmware_guest_info:
+            <<: *vc_args
+            schema: vsphere
+            properties: *vm_properties
+          delegate_to: localhost
+          become: false
+          register: vmcompat_recovery_off
+          until: >
+            vmcompat_recovery_off.instance.runtime.powerState
+            == 'poweredOff'
+          retries: 60
+          delay: 10
+          when: >
+            vmcompat_failed_config.instance.config.guestId
+            != vmcompat_original_guest_id
+
+
+        - name: Restore original VMware Guest OS
+          community.vmware.vmware_guest:
+            <<: *vc_args
+            state: present
+            guest_id: "{{ vmcompat_original_guest_id }}"
+          delegate_to: localhost
+          become: false
+          when: >
+            vmcompat_failed_config.instance.config.guestId
+            != vmcompat_original_guest_id
+
+
+        - name: Read configuration after Guest OS recovery
+          community.vmware.vmware_guest_info:
+            <<: *vc_args
+            schema: vsphere
+            properties: *vm_properties
+          delegate_to: localhost
+          become: false
+          register: vmcompat_guest_recovered
+
+
+        - name: Validate original Guest OS restoration
+          ansible.builtin.assert:
+            that:
+              - >
+                vmcompat_guest_recovered.instance.config.guestId
+                == vmcompat_original_guest_id
+            fail_msg: "Original Guest OS restoration failed."
+
+
+      rescue:
+
+        - name: Record Guest OS recovery failure
+          ansible.builtin.set_fact:
+            vmcompat_guest_recovery_failed: true
+
+
+        - name: Report Guest OS recovery failure
+          ansible.builtin.debug:
+            msg: >
+              Unable to restore original Guest OS.
+              Continuing with VM power-on recovery.
+
+
+      always:
+
+        - name: Attempt VM power-on recovery
+          block:
+
+            - name: Power on VM after failure
+              community.vmware.vmware_guest:
+                <<: *vc_args
+                state: poweredon
+              delegate_to: localhost
+              become: false
+
+
+            - name: Confirm VM is powered on after recovery
+              community.vmware.vmware_guest_info:
+                <<: *vc_args
+                schema: vsphere
+                properties: *vm_properties
+              delegate_to: localhost
+              become: false
+              register: vmcompat_recovery_on
+              until: >
+                vmcompat_recovery_on.instance.runtime.powerState
+                == 'poweredOn'
+              retries: 60
+              delay: 10
+
+
+          rescue:
+
+            - name: Record power-on recovery failure
+              ansible.builtin.set_fact:
+                vmcompat_power_recovery_failed: true
+
+
+            - name: Report power-on recovery failure
+              ansible.builtin.debug:
+                msg: >
+                  CRITICAL: VM could not be powered on.
+                  Manual intervention required.
+
+
+    - name: Read final recovered VMware configuration
+      community.vmware.vmware_guest_info:
+        <<: *vc_args
+        schema: vsphere
+        properties: *vm_properties
+      delegate_to: localhost
+      become: false
+      register: vmcompat_recovered
+      ignore_errors: true
+
+
+    - name: Display final recovery configuration
+      ansible.builtin.debug:
+        msg:
+          - "VM Name: {{ vmcompat_before.instance.name }}"
+          - "Failed task: {{ vmcompat_failed_task }}"
+          - "Original hardware: {{ vmcompat_original_version }}"
+          - "Current hardware: {{ vmcompat_recovered.instance.config.version }}"
+          - "Original Guest OS: {{ vmcompat_original_guest_name }}"
+          - "Current Guest OS: {{ vmcompat_recovered.instance.config.guestFullName }}"
+          - "Current Guest OS ID: {{ vmcompat_recovered.instance.config.guestId }}"
+          - "Current power state: {{ vmcompat_recovered.instance.runtime.powerState }}"
+
+          - >-
+            Original hardware retained:
+            {{
+              vmcompat_recovered.instance.config.version
+              == vmcompat_original_version
+            }}
+
+          - >-
+            Original Guest OS restored:
+            {{
+              vmcompat_recovered.instance.config.guestId
+              == vmcompat_original_guest_id
+            }}
+
+          - >-
+            VM powered on:
+            {{
+              vmcompat_recovered.instance.runtime.powerState
+              == 'poweredOn'
+            }}
+
+          - "Snapshot reversal: NOT PERFORMED"
+          - "Status: FAILED - RECOVERY ATTEMPTED"
+
+      when: vmcompat_recovered is succeeded
+
+
+    - name: Fail playbook after recovery
+      ansible.builtin.fail:
+        msg: >
+          VMware upgrade failed at '{{ vmcompat_failed_task }}'.
+          Guest OS recovery failed:
+          {{ vmcompat_guest_recovery_failed }}.
+          Power-on recovery failed:
+          {{ vmcompat_power_recovery_failed }}.
+          Final configuration readable:
+          {{ vmcompat_recovered is succeeded }}.
+          Hardware downgrade was not attempted.
+          Review final VMware configuration.
+
+
+- name: Display final successful VMware configuration
+  ansible.builtin.debug:
+    msg:
+      - "VM Name: {{ vmcompat_after.instance.name }}"
+      - "VM UUID: {{ upgrade_vm_uuid }}"
+      - "Previous hardware: {{ vmcompat_original_version }}"
+      - "Updated hardware: {{ vmcompat_after.instance.config.version }}"
+      - "Required compatibility: ESXi 8.0 U2 or later"
+      - "Previous Guest OS: {{ vmcompat_original_guest_name }}"
+      - "Updated Guest OS: {{ vmcompat_after.instance.config.guestFullName }}"
+      - "Updated Guest OS ID: {{ vmcompat_after.instance.config.guestId }}"
+      - "Previous power state: {{ vmcompat_original_power_state }}"
+      - "Current power state: {{ vmcompat_after.instance.runtime.powerState }}"
+      - "Configuration changes required: {{ vmcompat_change_required }}"
+      - "Status: SUCCESS"
