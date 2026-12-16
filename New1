@@ -77,7 +77,6 @@
       - >
         vmcompat_before.instance.name | lower
         == upgrade_vm_expected_name | lower
-
       - >
         (vmcompat_before.instance.config.instanceUuid | lower
         == upgrade_vm_uuid | lower)
@@ -85,7 +84,6 @@
         else
         (vmcompat_before.instance.config.uuid | lower
         == upgrade_vm_uuid | lower)
-
     fail_msg: >
       Incorrect VM identified.
       Aborting without modifying VMware configuration.
@@ -97,24 +95,12 @@
 
 - name: Preserve original VMware configuration
   ansible.builtin.set_fact:
-    vmcompat_original_version: >-
-      {{ vmcompat_before.instance.config.version }}
-
-    vmcompat_current_version: >-
-      {{ vmcompat_before.instance.config.version
-         | regex_replace('^vmx-', '') | int }}
-
-    vmcompat_original_guest_id: >-
-      {{ vmcompat_before.instance.config.guestId }}
-
-    vmcompat_original_guest_name: >-
-      {{ vmcompat_before.instance.config.guestFullName }}
-
-    vmcompat_original_power_state: >-
-      {{ vmcompat_before.instance.runtime.powerState }}
-
-    vmcompat_guest_id: windows2019srvNext_64Guest
-
+    vmcompat_original_version: "{{ vmcompat_before.instance.config.version }}"
+    vmcompat_current_version: "{{ vmcompat_before.instance.config.version | regex_replace('^vmx-', '') | int }}"
+    vmcompat_original_guest_id: "{{ vmcompat_before.instance.config.guestId }}"
+    vmcompat_original_guest_name: "{{ vmcompat_before.instance.config.guestFullName }}"
+    vmcompat_original_power_state: "{{ vmcompat_before.instance.runtime.powerState }}"
+    vmcompat_guest_id: "windows2019srvNext_64Guest"
     vmcompat_guest_recovery_failed: false
     vmcompat_power_recovery_failed: false
     vmcompat_windows_recovery_failed: false
@@ -140,7 +126,7 @@
       - "Configured Guest OS: {{ vmcompat_original_guest_name }}"
       - "Guest OS ID: {{ vmcompat_original_guest_id }}"
       - "Power state: {{ vmcompat_original_power_state }}"
-      - "Target hardware: vmx-21"
+      - "Target hardware: vmx-{{ upgrade_vm_hardware_version }}"
       - "Target compatibility: ESXi 8.0 U2 and later"
       - "Target Guest OS: Windows Server 2022 (64-bit)"
 
@@ -151,27 +137,13 @@
 
 - name: Determine required VMware changes
   ansible.builtin.set_fact:
-    vmcompat_hardware_change_required: >-
-      {{
-        (vmcompat_current_version | int)
-        < (upgrade_vm_hardware_version | int)
-      }}
-
-    vmcompat_guest_change_required: >-
-      {{
-        vmcompat_original_guest_id
-        != vmcompat_guest_id
-      }}
+    vmcompat_hardware_change_required: "{{ (vmcompat_current_version | int) < (upgrade_vm_hardware_version | int) }}"
+    vmcompat_guest_change_required: "{{ vmcompat_original_guest_id != vmcompat_guest_id }}"
 
 
 - name: Determine whether configuration changes are required
   ansible.builtin.set_fact:
-    vmcompat_change_required: >-
-      {{
-        (vmcompat_hardware_change_required | bool)
-        or
-        (vmcompat_guest_change_required | bool)
-      }}
+    vmcompat_change_required: "{{ (vmcompat_hardware_change_required | bool) or (vmcompat_guest_change_required | bool) }}"
 
 
 - name: Display VMware upgrade decision
@@ -213,6 +185,7 @@
     - name: Gracefully shut down Windows Server
       community.vmware.vmware_guest:
         <<: *vc_args
+        name: "{{ vmcompat_before.instance.name }}"
         state: shutdownguest
       delegate_to: localhost
       become: false
@@ -242,7 +215,9 @@
     - name: Upgrade hardware compatibility to ESXi 8.0 U2
       community.vmware.vmware_guest:
         <<: *vc_args
+        name: "{{ vmcompat_before.instance.name }}"
         state: present
+        force: true
         hardware:
           version: "{{ upgrade_vm_hardware_version | string }}"
       delegate_to: localhost
@@ -279,7 +254,9 @@
     - name: Change VMware Guest OS to Windows Server 2022
       community.vmware.vmware_guest:
         <<: *vc_args
+        name: "{{ vmcompat_before.instance.name }}"
         state: present
+        force: true
         guest_id: "{{ vmcompat_guest_id }}"
       delegate_to: localhost
       become: false
@@ -303,11 +280,9 @@
             (vmcompat_pre_poweron.instance.config.version
             | regex_replace('^vmx-', '') | int)
             >= (upgrade_vm_hardware_version | int)
-
           - >
             vmcompat_pre_poweron.instance.config.guestId
             == vmcompat_guest_id
-
         fail_msg: >
           VMware configuration validation failed
           before power on.
@@ -320,6 +295,7 @@
     - name: Power on Windows Server
       community.vmware.vmware_guest:
         <<: *vc_args
+        name: "{{ vmcompat_before.instance.name }}"
         state: poweredon
       delegate_to: localhost
       become: false
@@ -398,22 +374,17 @@
           - >
             vmcompat_after.instance.name | lower
             == upgrade_vm_expected_name | lower
-
           - >
             (vmcompat_after.instance.config.version
             | regex_replace('^vmx-', '') | int)
             >= (upgrade_vm_hardware_version | int)
-
           - >
             vmcompat_after.instance.config.guestId
             == vmcompat_guest_id
-
           - >
             vmcompat_after.instance.runtime.powerState
             == 'poweredOn'
-
         fail_msg: "Final VMware configuration validation failed."
-
         success_msg: >
           VMware compatibility, Guest OS,
           Windows OS and power state validated successfully.
@@ -428,8 +399,7 @@
     - name: Capture VMware upgrade failure
       ansible.builtin.set_fact:
         vmcompat_failed_task: "{{ ansible_failed_task.name }}"
-        vmcompat_failure_message: >-
-          {{ ansible_failed_result.msg | default('Unknown error') }}
+        vmcompat_failure_message: "{{ ansible_failed_result.msg | default('Unknown error') }}"
 
 
     - name: Display VMware upgrade failure
@@ -478,6 +448,7 @@
         - name: Gracefully shut down VM for Guest OS restoration
           community.vmware.vmware_guest:
             <<: *vc_args
+            name: "{{ vmcompat_before.instance.name }}"
             state: shutdownguest
           delegate_to: localhost
           become: false
@@ -511,7 +482,9 @@
         - name: Restore original VMware Guest OS
           community.vmware.vmware_guest:
             <<: *vc_args
+            name: "{{ vmcompat_before.instance.name }}"
             state: present
+            force: true
             guest_id: "{{ vmcompat_original_guest_id }}"
           delegate_to: localhost
           become: false
@@ -565,6 +538,7 @@
             - name: Power on VM after failure
               community.vmware.vmware_guest:
                 <<: *vc_args
+                name: "{{ vmcompat_before.instance.name }}"
                 state: poweredon
               delegate_to: localhost
               become: false
@@ -632,11 +606,9 @@
               - >
                 not (vmcompat_windows_recovered.unreachable
                 | default(false) | bool)
-
               - >
                 'Windows Server 2022'
                 in (vmcompat_windows_recovered.stdout | default(''))
-
             fail_msg: >
               Windows OS validation failed after recovery.
 
@@ -680,47 +652,14 @@
           - "Original Guest OS: {{ vmcompat_original_guest_name }}"
           - "Current Guest OS: {{ vmcompat_recovered.instance.config.guestFullName }}"
           - "Current power state: {{ vmcompat_recovered.instance.runtime.powerState }}"
-
-          - >-
-            Installed Windows OS:
-            {{
-              vmcompat_windows_recovered.stdout
-              | default('Not verified') | trim
-            }}
-
-          - >-
-            Original hardware retained:
-            {{
-              vmcompat_recovered.instance.config.version
-              == vmcompat_original_version
-            }}
-
-          - >-
-            Original Guest OS restored:
-            {{
-              vmcompat_recovered.instance.config.guestId
-              == vmcompat_original_guest_id
-            }}
-
-          - >-
-            VM powered on:
-            {{
-              vmcompat_recovered.instance.runtime.powerState
-              == 'poweredOn'
-            }}
-
-          - >-
-            Windows validation successful:
-            {{
-              not (vmcompat_power_recovery_failed | bool)
-              and
-              not (vmcompat_windows_recovery_failed | bool)
-            }}
-
+          - "Installed Windows OS: {{ vmcompat_windows_recovered.stdout | default('Not verified') | trim }}"
+          - "Original hardware retained: {{ vmcompat_recovered.instance.config.version == vmcompat_original_version }}"
+          - "Original Guest OS restored: {{ vmcompat_recovered.instance.config.guestId == vmcompat_original_guest_id }}"
+          - "VM powered on: {{ vmcompat_recovered.instance.runtime.powerState == 'poweredOn' }}"
+          - "Windows validation successful: {{ not (vmcompat_power_recovery_failed | bool) and not (vmcompat_windows_recovery_failed | bool) }}"
           - "Snapshot reversal: NOT PERFORMED"
           - "Hardware downgrade: NOT PERFORMED"
           - "Status: FAILED - RECOVERY ATTEMPTED"
-
       when: vmcompat_recovered is succeeded
 
 
