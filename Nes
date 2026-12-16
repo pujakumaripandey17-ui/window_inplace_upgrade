@@ -8,8 +8,6 @@
     ansible_user: ''
     ansible_password: ''
 
-
-
   tasks:
 
     - name: Discover VM information from VCCombined workbook
@@ -30,7 +28,10 @@
       ansible.builtin.include_role:
         name: windows_upgrade_vm_compatibility
       vars:
-        upgrade_vm_uuid: "{{ vcenter_vm_uuid }}"  
+        allow_vm_compatibility_upgrade: true
+        upgrade_vm_uuid: "{{ vcenter_vm_uuid }}"
+        upgrade_vm_expected_name: "{{ vcenter_vm_name | default(inventory_hostname) }}"
+        upgrade_vm_hardware_version: 21
         upgrade_vcenter_hostname: "{{ vcenter_hostname }}"
         upgrade_vcenter_username: "{{ vcenter_username }}"
         upgrade_vcenter_password: "{{ vcenter_password }}"
