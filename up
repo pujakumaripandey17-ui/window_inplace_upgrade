@@ -1,270 +1,235 @@
+#!/usr/bin/env python3
+"""Resolve vCenter VM metadata from the VCCombined XLSX export."""
 
----
-# Install as roles/windows_upgrade_vm_discovery/tasks/main.yml
-# Retain the existing resolver, including its vInfo reset_dimensions() fix.
+from __future__ import annotations
 
-- name: Validate VCCombined discovery configuration
-  ansible.builtin.assert:
-    that:
-      - vcenter_inventory_dfs_path | default('') | length > 0
-      - vcenter_inventory_target_path | default('') | length > 0
-      - upgrade_staging_directory | default('') | length > 0
-      - vcenter_inventory_dfs_path != vcenter_inventory_target_path
-    fail_msg: Configure distinct DFS source and Windows staging paths.
+import argparse
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
 
-- name: Display effective VM discovery configuration
-  ansible.builtin.debug:
-    msg:
-      - "Host: {{ inventory_hostname }}"
-      - "Role: {{ role_path }}"
-      - "DFS: {{ vcenter_inventory_dfs_path | default('UNDEFINED') }}"
-      - "Staging: {{ vcenter_inventory_target_path | default('UNDEFINED') }}"
-      - "Working directory: {{ upgrade_staging_directory | default('UNDEFINED') }}"
+from openpyxl import load_workbook
 
-- name: Set controller workbook paths
-  ansible.builtin.set_fact:
-    vcenter_inventory_controller_directory: "{{ playbook_dir }}/../reports/vcenter_inventory"
-    vcenter_inventory_controller_path: "{{ playbook_dir }}/../reports/vcenter_inventory/VCCombined_Latest.xlsx"
 
-- name: Inspect DFS workbook and calculate its current fingerprint
-  ansible.windows.win_powershell:
-    parameters:
-      SourcePath: "{{ vcenter_inventory_dfs_path }}"
-    script: |
-      param([Parameter(Mandatory = $true)][string]$SourcePath)
-      $ErrorActionPreference = 'Stop'
-      $timer = [System.Diagnostics.Stopwatch]::StartNew()
-      if (-not (Test-Path -LiteralPath $SourcePath -PathType Leaf)) {
-          throw "VCCombined workbook is not accessible: $SourcePath"
-      }
-      $before = Get-Item -LiteralPath $SourcePath
-      $size = $before.Length
-      $modified = $before.LastWriteTimeUtc.Ticks
-      $hash = (Get-FileHash -LiteralPath $SourcePath -Algorithm SHA256).Hash
-      $after = Get-Item -LiteralPath $SourcePath
-      if ($size -ne $after.Length -or $modified -ne $after.LastWriteTimeUtc.Ticks) {
-          throw 'DFS workbook changed during fingerprinting. Retry discovery.'
-      }
-      $timer.Stop()
-      $Ansible.Result = @{
-          source_path = $after.FullName
-          source_size = $size
-          source_last_write_utc = $after.LastWriteTimeUtc.ToString('o')
-          source_sha256 = $hash.ToLowerInvariant()
-          fingerprint_seconds = [math]::Round($timer.Elapsed.TotalSeconds, 2)
-      }
-      $Ansible.Changed = $false
-  run_once: true
-  register: vcenter_inventory_source
+def normalize_header(value: object) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").strip().lower())
 
-- name: Validate source fingerprint
-  ansible.builtin.assert:
-    that:
-      - vcenter_inventory_source.result.source_size | int > 0
-      - vcenter_inventory_source.result.source_sha256 is match('^[a-f0-9]{64}$')
-    fail_msg: The DFS workbook fingerprint is invalid.
 
-- name: Ensure controller inventory directory exists
-  ansible.builtin.file:
-    path: "{{ vcenter_inventory_controller_directory }}"
-    state: directory
-    mode: "0750"
-  delegate_to: localhost
-  run_once: true
-  become: false
+def normalize_host(value: object) -> str:
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    short_name = text.strip().casefold().split(".", 1)[0]
+    return re.sub(r"[^a-z0-9_-]", "", short_name)
 
-- name: Inspect existing controller workbook
-  ansible.builtin.stat:
-    path: "{{ vcenter_inventory_controller_path }}"
-    checksum_algorithm: sha256
-    get_checksum: true
-    get_mime: false
-    get_attributes: false
-  delegate_to: localhost
-  run_once: true
-  become: false
-  register: vcenter_inventory_cached_stat
 
-- name: Determine whether a workbook transfer is required
-  ansible.builtin.set_fact:
-    vcenter_inventory_transfer_required: >-
-      {{ (vcenter_inventory_force_refresh | default(false) | bool)
-         or not (vcenter_inventory_cached_stat.stat.isreg | default(false))
-         or (vcenter_inventory_cached_stat.stat.checksum | default('') !=
-             vcenter_inventory_source.result.source_sha256)
-         or (vcenter_inventory_cached_stat.stat.size | default(0) | int !=
-             vcenter_inventory_source.result.source_size | int) }}
-  run_once: true
+def find_column(headers: dict[str, int], *candidates: str) -> int | None:
+    for candidate in candidates:
+        index = headers.get(normalize_header(candidate))
+        if index is not None:
+            return index
+    return None
 
-- name: Stage and fetch only when the controller workbook differs
-  when: vcenter_inventory_transfer_required | bool
-  run_once: true
-  block:
-    - name: Stage current DFS workbook and verify its SHA-256
-      ansible.windows.win_powershell:
-        parameters:
-          SourcePath: "{{ vcenter_inventory_dfs_path }}"
-          DestinationPath: "{{ vcenter_inventory_target_path }}"
-          ExpectedHash: "{{ vcenter_inventory_source.result.source_sha256 }}"
-          ExpectedSize: "{{ vcenter_inventory_source.result.source_size }}"
-        script: |
-          param(
-              [Parameter(Mandatory = $true)][string]$SourcePath,
-              [Parameter(Mandatory = $true)][string]$DestinationPath,
-              [Parameter(Mandatory = $true)][string]$ExpectedHash,
-              [Parameter(Mandatory = $true)][long]$ExpectedSize
-          )
-          $ErrorActionPreference = 'Stop'
-          $timer = [System.Diagnostics.Stopwatch]::StartNew()
-          $directory = Split-Path -Path $DestinationPath -Parent
-          if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
-              New-Item -Path $directory -ItemType Directory -Force | Out-Null
-          }
-          # Do not delete the staging file. Overwrite it only on a cache miss.
-          Copy-Item -LiteralPath $SourcePath -Destination $DestinationPath -Force
-          $destination = Get-Item -LiteralPath $DestinationPath
-          $hash = (Get-FileHash -LiteralPath $DestinationPath -Algorithm SHA256).Hash
-          if ($destination.Length -ne $ExpectedSize -or $hash -ne $ExpectedHash) {
-              throw 'Staged workbook differs from the DFS fingerprint. Retry discovery.'
-          }
-          $timer.Stop()
-          $Ansible.Result = @{
-              destination_path = $destination.FullName
-              destination_size = $destination.Length
-              destination_sha256 = $hash.ToLowerInvariant()
-              copy_verify_seconds = [math]::Round($timer.Elapsed.TotalSeconds, 2)
-          }
-          $Ansible.Changed = $true
-      register: vcenter_inventory_copy
 
-    - name: Record workbook fetch start time
-      ansible.builtin.set_fact:
-        vcenter_inventory_fetch_started: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%S') }}"
+def find_header_row(sheet, scan_limit: int = 100):
+    """Find the real header row; RVTools exports can contain title rows."""
+    diagnostics: list[tuple[int, list[str]]] = []
+    for row_number, row in enumerate(
+        sheet.iter_rows(min_row=1, max_row=scan_limit, values_only=True), start=1
+    ):
+        headers = {
+            normalize_header(value): index
+            for index, value in enumerate(row)
+            if value is not None and str(value).strip()
+        }
+        if headers:
+            diagnostics.append((row_number, list(headers)[:12]))
 
-    - name: Fetch verified VCCombined workbook to Ansible Controller
-      ansible.builtin.fetch:
-        src: "{{ vcenter_inventory_target_path }}"
-        dest: "{{ vcenter_inventory_controller_path }}"
-        flat: true
-        validate_checksum: false
-      register: vcenter_inventory_fetch
+        vm_col = find_column(headers, "VM", "VM Name", "Name")
+        vc_col = find_column(headers, "VI SDK Server", "vCenter", "vCenter Server")
+        dc_col = find_column(headers, "Datacenter")
+        moid_col = find_column(headers, "VM ID", "MoID")
+        if None not in (vm_col, vc_col, dc_col, moid_col):
+            return row_number, headers, diagnostics
+    return None, {}, diagnostics
 
-    - name: Record workbook fetch duration
-      ansible.builtin.set_fact:
-        vcenter_inventory_fetch_seconds: >-
-          {{ ((now(utc=true, fmt='%Y-%m-%dT%H:%M:%S') | to_datetime('%Y-%m-%dT%H:%M:%S'))
-             - (vcenter_inventory_fetch_started | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds() }}
 
-- name: Calculate final controller workbook SHA-256
-  ansible.builtin.stat:
-    path: "{{ vcenter_inventory_controller_path }}"
-    checksum_algorithm: sha256
-    get_checksum: true
-    get_mime: false
-    get_attributes: false
-  delegate_to: localhost
-  run_once: true
-  become: false
-  register: vcenter_inventory_controller_stat
+def normalize_folder(datacenter: str, folder: str) -> str:
+    """Convert /DC/Folder from the export to /DC/vm/Folder for VMware APIs."""
+    folder = folder.strip().replace("\\", "/")
+    datacenter = datacenter.strip().strip("/")
+    if not folder:
+        return f"/{datacenter}/vm"
+    if not folder.startswith("/"):
+        folder = f"/{folder}"
+    if re.match(rf"^/{re.escape(datacenter)}/vm(?:/|$)", folder, re.I):
+        return folder.rstrip("/")
+    prefix = f"/{datacenter}"
+    if folder.lower() == prefix.lower():
+        return f"/{datacenter}/vm"
+    if folder.lower().startswith(f"{prefix.lower()}/"):
+        relative = folder[len(prefix) :].lstrip("/")
+        return f"/{datacenter}/vm/{relative}".rstrip("/")
+    return folder.rstrip("/")
 
-- name: Validate controller workbook against the DFS fingerprint
-  ansible.builtin.assert:
-    that:
-      - vcenter_inventory_controller_stat.stat.isreg | default(false)
-      - vcenter_inventory_controller_stat.stat.size | default(0) | int == vcenter_inventory_source.result.source_size | int
-      - vcenter_inventory_controller_stat.stat.checksum | default('') == vcenter_inventory_source.result.source_sha256
-    fail_msg: Controller workbook failed SHA-256 validation. Discovery will stop.
 
-- name: Display workbook transfer diagnostics
-  ansible.builtin.debug:
-    msg:
-      - "Workbook size MiB: {{ (vcenter_inventory_source.result.source_size | float / 1048576) | round(2) }}"
-      - "Controller cache reused: {{ not (vcenter_inventory_transfer_required | bool) }}"
-      - "DFS fingerprint seconds: {{ vcenter_inventory_source.result.fingerprint_seconds }}"
-      - "Windows copy/verification seconds: {{ vcenter_inventory_copy.result.copy_verify_seconds if (vcenter_inventory_transfer_required | bool) else 0 }}"
-      - "Fetch task seconds: {{ vcenter_inventory_fetch_seconds if (vcenter_inventory_transfer_required | bool) else 0 }}"
-  run_once: true
+def cell(row: tuple[object, ...], index: int | None) -> str:
+    if index is None or index >= len(row):
+        return ""
+    return str(row[index] or "").strip()
 
-- name: Verify VM resolver script exists
-  ansible.builtin.stat:
-    path: "{{ role_path }}/files/resolve_vcenter_vm.py"
-    get_checksum: false
-    get_mime: false
-    get_attributes: false
-  delegate_to: localhost
-  run_once: true
-  become: false
-  register: vcenter_resolver_script
 
-- name: Stop when VM resolver script is missing
-  ansible.builtin.assert:
-    that:
-      - vcenter_resolver_script.stat.exists
-      - vcenter_resolver_script.stat.isreg | default(false)
-    fail_msg: "Missing resolver script: {{ role_path }}/files/resolve_vcenter_vm.py"
-  run_once: true
+def resolve(path: Path, target: str) -> dict[str, object]:
+    """Filter the vInfo VM column first, then read metadata from that row."""
+    target_short = normalize_host(target)
+    if not target_short:
+        raise ValueError("Target hostname is empty after normalization")
 
-- name: Resolve target VM from VCCombined workbook
-  ansible.builtin.command:
-    argv:
-      - "{{ ansible_playbook_python }}"
-      - "{{ role_path }}/files/resolve_vcenter_vm.py"
-      - --file
-      - "{{ vcenter_inventory_controller_path }}"
-      - --target
-      - "{{ inventory_hostname }}"
-  delegate_to: localhost
-  become: false
-  register: vcenter_inventory_lookup
-  changed_when: false
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    matches: list[dict[str, object]] = []
+    vm_samples: list[str] = []
+    vm_count = 0
 
-- name: Convert VM discovery output to facts
-  ansible.builtin.set_fact:
-    vcenter_inventory_record: "{{ vcenter_inventory_lookup.stdout | from_json }}"
+    try:
+        sheet = next(
+            (ws for ws in workbook.worksheets if ws.title.casefold() == "vinfo"),
+            None,
+        )
+        if sheet is None:
+            available = ", ".join(workbook.sheetnames)
+            raise ValueError(
+                f"Worksheet 'vInfo' was not found. Available sheets: {available}"
+            )
 
-- name: Set dynamic vCenter facts
-  ansible.builtin.set_fact:
-    vcenter_hostname: "{{ vcenter_inventory_record.vcenter_hostname }}"
-    vcenter_datacenter: "{{ vcenter_inventory_record.vcenter_datacenter }}"
-    vcenter_vm_folder: "{{ vcenter_inventory_record.vcenter_vm_folder }}"
-    vcenter_vm_name: "{{ vcenter_inventory_record.vm_name }}"
-    vcenter_vm_moid: "{{ vcenter_inventory_record.vcenter_vm_moid }}"
-    vcenter_vm_uuid: "{{ vcenter_inventory_record.vcenter_vm_uuid | default('') }}"
+        # Some RVTools/combined XLSX files contain an incorrect worksheet
+        # dimension (for example, the XML reports only row 1 even though Excel
+        # displays thousands of rows). ReadOnlyWorksheet trusts that value and
+        # would otherwise return the header only. Reset it so openpyxl streams
+        # the complete vInfo worksheet XML.
+        reported_dimension = sheet.calculate_dimension(force=True)
+        sheet.reset_dimensions()
 
-- name: Validate dynamically discovered vCenter facts
-  ansible.builtin.assert:
-    that:
-      - vcenter_hostname | length > 0
-      - vcenter_datacenter | length > 0
-      - vcenter_vm_folder | length > 0
-      - vcenter_vm_name | length > 0
-      - vcenter_vm_moid is match('^vm-[0-9]+$')
-    fail_msg: "Incomplete VCCombined record for {{ inventory_hostname }}. Snapshot creation will not continue."
+        header_row_number, headers, _ = find_header_row(sheet)
+        if header_row_number is None:
+            raise ValueError("A supported header row was not found in worksheet 'vInfo'")
 
-- name: Save non-secret vCenter discovery report
-  ansible.builtin.copy:
-    content: >-
-      {{ vcenter_inventory_record | combine({
-           'workbook_sha256': vcenter_inventory_controller_stat.stat.checksum,
-           'workbook_source': vcenter_inventory_source.result.source_path,
-           'workbook_size': vcenter_inventory_source.result.source_size,
-           'workbook_source_last_write_utc': vcenter_inventory_source.result.source_last_write_utc,
-           'workbook_cache_reused': not (vcenter_inventory_transfer_required | bool),
-           'discovered_at_utc': now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ')
-         }) | to_nice_json }}
-    dest: "{{ playbook_dir }}/../reports/{{ inventory_hostname }}-vcenter-discovery.json"
-    mode: "0640"
-  delegate_to: localhost
-  become: false
+        columns = {
+            "vm": find_column(headers, "VM", "VM Name"),
+            "dns": find_column(headers, "DNS Name", "Guest Host Name", "Hostname"),
+            "vcenter": find_column(
+                headers, "VI SDK Server", "vCenter", "vCenter Server"
+            ),
+            "datacenter": find_column(headers, "Datacenter"),
+            "folder": find_column(headers, "Folder"),
+            "moid": find_column(headers, "VM ID", "MoID"),
+            "uuid": find_column(headers, "VM UUID"),
+            "powerstate": find_column(headers, "Powerstate", "Power State"),
+            "connection_state": find_column(headers, "Connection state"),
+        }
 
-- name: Display resolved vCenter target
-  ansible.builtin.debug:
-    msg:
-      - "Target inventory host: {{ inventory_hostname }}"
-      - "Resolved VM: {{ vcenter_vm_name }}"
-      - "vCenter: {{ vcenter_hostname }}"
-      - "Datacenter: {{ vcenter_datacenter }}"
-      - "Folder: {{ vcenter_vm_folder }}"
-      - "VM MoID: {{ vcenter_vm_moid }}"
-      - "VM UUID: {{ vcenter_vm_uuid | default('not available') }}"
-      - "Workbook SHA-256: {{ vcenter_inventory_controller_stat.stat.checksum }}"
+        required = {
+            "VM": columns["vm"],
+            "VI SDK Server": columns["vcenter"],
+            "Datacenter": columns["datacenter"],
+            "Folder": columns["folder"],
+            "VM ID": columns["moid"],
+        }
+        missing = [name for name, index in required.items() if index is None]
+        if missing:
+            raise ValueError(
+                "Missing required vInfo columns: " + ", ".join(missing)
+            )
+
+        rows = sheet.iter_rows(
+            min_row=header_row_number + 1,
+            values_only=True,
+        )
+        for row_number, row in enumerate(rows, start=header_row_number + 1):
+            vm_name = cell(row, columns["vm"])
+            if not vm_name:
+                continue
+
+            vm_count += 1
+            if len(vm_samples) < 10:
+                vm_samples.append(vm_name)
+
+            # Filtering happens only on the VM column, as required.
+            if normalize_host(vm_name) != target_short:
+                continue
+
+            datacenter = cell(row, columns["datacenter"])
+            folder_export = cell(row, columns["folder"])
+            matches.append(
+                {
+                    "sheet": sheet.title,
+                    "reported_dimension": reported_dimension,
+                    "row": row_number,
+                    "target": target,
+                    "vm_name": vm_name,
+                    "dns_name": cell(row, columns["dns"]),
+                    "match_source": "vInfo VM column",
+                    "vcenter_hostname": cell(row, columns["vcenter"]),
+                    "vcenter_datacenter": datacenter,
+                    "vcenter_vm_folder_export": folder_export,
+                    "vcenter_vm_folder": normalize_folder(
+                        datacenter, folder_export
+                    ),
+                    "vcenter_vm_moid": cell(row, columns["moid"]),
+                    "vcenter_vm_uuid": cell(row, columns["uuid"]),
+                    "powerstate": cell(row, columns["powerstate"]),
+                    "connection_state": cell(
+                        row, columns["connection_state"]
+                    ),
+                }
+            )
+    finally:
+        workbook.close()
+
+    if not matches:
+        samples = ", ".join(repr(value) for value in vm_samples) or "none"
+        raise ValueError(
+            f"Target {target!r} was not found in the vInfo VM column. "
+            f"VM rows read: {vm_count}. First VM values: {samples}"
+        )
+    if len(matches) > 1:
+        locations = ", ".join(
+            f"{item['sheet']}!{item['row']}:{item['vcenter_hostname']}:{item['vcenter_vm_moid']}"
+            for item in matches
+        )
+        raise ValueError(f"Multiple VCCombined records found for {target!r}: {locations}")
+
+    result = matches[0]
+    for required_key in (
+        "vm_name",
+        "vcenter_hostname",
+        "vcenter_datacenter",
+        "vcenter_vm_folder",
+        "vcenter_vm_moid",
+    ):
+        if not result[required_key]:
+            raise ValueError(
+                f"VCCombined field {required_key!r} is empty for target {target!r}"
+            )
+    if not re.fullmatch(r"vm-\d+", str(result["vcenter_vm_moid"]), re.I):
+        raise ValueError(
+            f"Unexpected VM ID {result['vcenter_vm_moid']!r}; expected format vm-12345"
+        )
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--file", required=True, type=Path)
+    parser.add_argument("--target", required=True)
+    args = parser.parse_args()
+    try:
+        print(json.dumps(resolve(args.file, args.target), sort_keys=True))
+    except Exception as exc:  # concise message for Ansible/Jenkins
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+ 
