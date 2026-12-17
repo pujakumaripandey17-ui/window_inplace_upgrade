@@ -1,6 +1,49 @@
-Open Microsoft Configuration Manager Console.
-Navigate to Assets and Compliance → Overview → Devices.
-Search for HCAPPR01.
-Right-click the server.
-Select Start → Resource Explorer.
-Expand Hardware → Operating System.
+- name: Verify OS version reported in SCCM console (via Site Server WMI)
+  ansible.windows.win_powershell:
+    error_action: continue
+    script: |
+      $Ansible.Changed = $false
+      $siteServer = '{{ sccm_provider_server | default("homsccmpr01.hanover.com") }}'
+      $siteCode   = '{{ sccm_site_code | default("WOR") }}'
+      $computer   = $env:COMPUTERNAME
+
+      try {
+          $query = "SELECT OS.Caption, OS.Version, OS.BuildNumber FROM SMS_G_System_OPERATING_SYSTEM AS OS INNER JOIN SMS_R_System AS SYS ON SYS.ResourceID = OS.ResourceID WHERE SYS.Name = '$computer'"
+          $sccmOs = Get-CimInstance -ComputerName $siteServer -Namespace "root\SMS\site_$siteCode" -Query $query -ErrorAction Stop
+
+          if (-not $sccmOs) {
+              throw "No OS record found in SCCM for $computer yet."
+          }
+
+          $caption = [string]$sccmOs.Caption
+          $build   = [string]$sccmOs.BuildNumber
+          $isValid = ($build -eq '20348') -and ($caption -notmatch '2016')
+
+          $Ansible.Result = @{
+              sccm_os_valid   = [bool]$isValid
+              sccm_os_caption = $caption
+              sccm_os_version = [string]$sccmOs.Version
+              sccm_os_build   = $build
+          }
+      }
+      catch {
+          $Ansible.Result = @{
+              sccm_os_valid   = $false
+              sccm_os_caption = 'QUERY_FAILED'
+              sccm_os_version = 'N/A'
+              sccm_os_build   = 'N/A'
+              error           = $_.Exception.Message
+          }
+      }
+  register: sccm_console_os_check
+  changed_when: false
+  failed_when: false
+
+- name: Warn Windows team if SCCM console still shows old OS (do not fail)
+  ansible.builtin.debug:
+    msg: >-
+      WARNING on {{ inventory_hostname }}: SCCM Console (Resource Explorer) OS validation did NOT show Server 2022 (20348).
+      SCCM reported Caption='{{ sccm_console_os_check.result.sccm_os_caption | default("UNKNOWN") }}',
+      Build='{{ sccm_console_os_check.result.sccm_os_build | default("UNKNOWN") }}'.
+      ACTION REQUIRED: Windows team please check Resource Explorer manually for {{ inventory_hostname }}.
+  when: not (sccm_console_os_check.result.sccm_os_valid | default(false) | bool)
