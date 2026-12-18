@@ -7,6 +7,11 @@
 {% set pale = '#eaf6ef' if status == 'SUCCESS' else ('#fff0ee' if status == 'FAILED' else '#fff7df') %}
 {% set checks = postcheck.result if postcheck is defined and postcheck.result is defined else {} %}
 {% set sql = upgrade_assessment.result.baseline.sql_server_detected if upgrade_assessment is defined and upgrade_assessment.result is defined and upgrade_assessment.result.baseline is defined and upgrade_assessment.result.baseline.sql_server_detected is defined else 'N/A' %}
+{% set sccm_check = sccm_console_os_check.result if sccm_console_os_check is defined and sccm_console_os_check.result is defined else {} %}
+{% set sccm_status = (sccm_os_validation_status | default(sccm_validation_status | default('SKIPPED'))) | upper %}
+{% set sccm_color = '#16734a' if sccm_status == 'SUCCESS' else ('#875b00' if sccm_status == 'WARNING' else '#526174') %}
+{% set vmware_status = (vmware_compat_status | default('N/A')) | upper %}
+{% set vmware_color = '#16734a' if vmware_status == 'SUCCESS' else ('#b42318' if vmware_status == 'FAILED' else '#526174') %}
 {% macro row(label, value, tone='') -%}
 <tr><th scope="row" width="34%" align="left" valign="top" style="padding:12px 16px;border-bottom:1px solid #e3e8ef;background:#f7f9fc;font-size:13px;font-weight:600;color:#526174;">{{ label | e }}</th><td valign="top" style="padding:12px 16px;border-bottom:1px solid #e3e8ef;font-size:13px;line-height:1.6;overflow-wrap:anywhere;word-break:break-word;{% if tone %}color:{{ tone }};font-weight:bold;{% endif %}">{{ value | string | e }}</td></tr>
 {%- endmacro %}
@@ -72,6 +77,20 @@
 {{ row('Agent warnings', (warnings if warnings is string else warnings | join('; ')) if warnings else 'None reported', '#875b00' if warnings else '') }}
 </table>
 {% endif %}
+{{ heading('SCCM OS validation') }}
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e3e8ef;border-collapse:collapse;">
+{{ row('Validation status', sccm_status, sccm_color) }}
+{{ row('Available OS (local)', sccm_available_os | default((sccm_check.available_os_caption | default('N/A')) ~ ' (' ~ (sccm_check.available_os_fullbuild | default('N/A')) ~ ')')) }}
+{{ row('SCCM Console OS', sccm_console_os | default((sccm_check.sccm_os_caption | default('N/A')) ~ ' (build ' ~ (sccm_check.sccm_os_build | default('N/A')) ~ ')')) }}
+{% if sccm_status == 'WARNING' %}
+{{ row('Windows team action', sccm_os_validation_message | default(sccm_validation_message | default('Please check SCCM Resource Explorer manually.')), '#875b00') }}
+{% endif %}
+</table>
+{{ heading('VMware compatibility') }}
+<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e3e8ef;border-collapse:collapse;">
+{{ row('Compatibility upgrade status', vmware_status, vmware_color) }}
+{{ row('Target hardware version', 'v' ~ (vmware_target_hw_version | default('21')) if vmware_status != 'N/A' else 'N/A') }}
+</table>
 {{ heading('Evidence') }}
 <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e3e8ef;border-collapse:collapse;">
 {{ row('Evidence archive location', playbook_dir ~ '/../reports/' ~ inventory_hostname ~ '-windows-upgrade-evidence.zip') }}
