@@ -5,8 +5,8 @@
   serial: 1
 
   vars:
-    ansible_user: ''
-    ansible_password: ''
+    ansible_user: "Hanover\\svcserverdeploy"
+    ansible_password: 'EN|dw!=tXgvq?3'
 
   tasks:
 
